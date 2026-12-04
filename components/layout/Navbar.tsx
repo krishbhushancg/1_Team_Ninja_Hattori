@@ -9,6 +9,7 @@ const links = [
   { href: '/reception', label: 'Reception' },
   { href: '/queue', label: 'Live Queue' },
   { href: '/doctor', label: 'Doctor' },
+  { href: '/login', label: 'Sign in' },
 ];
 
 export default function Navbar() {
@@ -50,6 +51,12 @@ export default function Navbar() {
               </Link>
             );
           })}
+          <Link
+            href="/signup"
+            className="rounded-xl bg-teal-700 px-3.5 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+          >
+            Sign up
+          </Link>
         </div>
       </nav>
     </header>
