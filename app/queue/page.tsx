@@ -1,300 +1,207 @@
-"use client";
+'use client';
 
-import { useEffect, useState } from "react";
-import { LEVEL_LABELS, LEVEL_TARGETS, Level, Patient } from "@/lib/types";
-import { LevelBadge } from "@/components/ui/LevelBadge";
-import { WaitTimer } from "@/components/ui/WaitTimer";
-import { Card } from "@/components/ui/Card";
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { LEVEL_TARGETS, type Patient } from '@/lib/types';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { LevelBadge } from '@/components/ui/LevelBadge';
+import { WaitTimer } from '@/components/ui/WaitTimer';
+import { AlertTriangleIcon, ArrowRightIcon, ClockIcon } from '@/components/ui/Icons';
 
-// Toggle between local mock data (true) and the live GET /api/queue endpoint (false).
-const USE_MOCK = true;
-
-// Poll the queue API every 5 seconds.
-const POLL_INTERVAL_MS = 5000;
-
-// Shape returned by GET /api/queue for each waiting patient.
-interface QueuePatient extends Patient {
+type QueuePatient = Patient & {
+  age?: number;
+  symptoms?: string[];
   waitMinutes: number;
   ratio: number;
   overdue: boolean;
-  isNext: boolean;
-}
+};
 
-// Helper to build a Unix timestamp (ms) for N minutes ago so WaitTimer shows realistic live times.
-function minutesAgo(minutes: number): number {
-  return Date.now() - minutes * 60_000;
-}
-
-// 10 fake patients with mixed levels, arrival times, some overdue, one L1, and one isNext.
-const MOCK_PATIENTS: QueuePatient[] = [
-  {
-    id: "p-101",
-    name: "Aarav Mehta",
-    level: 1,
-    status: "waiting",
-    arrivedAt: minutesAgo(2),
-    waitMinutes: 2,
-    ratio: 2.0,
-    overdue: true,
-    isNext: true,
-  },
-  {
-    id: "p-102",
-    name: "Priya Nair",
-    level: 2,
-    status: "waiting",
-    arrivedAt: minutesAgo(16),
-    waitMinutes: 16,
-    ratio: 1.6,
-    overdue: true,
-    isNext: false,
-  },
-  {
-    id: "p-103",
-    name: "Rohan Sharma",
-    level: 3,
-    status: "waiting",
-    arrivedAt: minutesAgo(42),
-    waitMinutes: 42,
-    ratio: 1.4,
-    overdue: true,
-    isNext: false,
-  },
-  {
-    id: "p-104",
-    name: "Ananya Iyer",
-    level: 2,
-    status: "waiting",
-    arrivedAt: minutesAgo(11),
-    waitMinutes: 11,
-    ratio: 1.1,
-    overdue: true,
-    isNext: false,
-  },
-  {
-    id: "p-105",
-    name: "Kabir Verma",
-    level: 4,
-    status: "waiting",
-    arrivedAt: minutesAgo(66),
-    waitMinutes: 66,
-    ratio: 1.1,
-    overdue: true,
-    isNext: false,
-  },
-  {
-    id: "p-106",
-    name: "Sneha Kulkarni",
-    level: 2,
-    status: "waiting",
-    arrivedAt: minutesAgo(7),
-    waitMinutes: 7,
-    ratio: 0.7,
-    overdue: false,
-    isNext: false,
-  },
-  {
-    id: "p-107",
-    name: "Vikram Patel",
-    level: 3,
-    status: "waiting",
-    arrivedAt: minutesAgo(21),
-    waitMinutes: 21,
-    ratio: 0.7,
-    overdue: false,
-    isNext: false,
-  },
-  {
-    id: "p-108",
-    name: "Meera Joshi",
-    level: 4,
-    status: "waiting",
-    arrivedAt: minutesAgo(30),
-    waitMinutes: 30,
-    ratio: 0.5,
-    overdue: false,
-    isNext: false,
-  },
-  {
-    id: "p-109",
-    name: "Devansh Rao",
-    level: 3,
-    status: "waiting",
-    arrivedAt: minutesAgo(9),
-    waitMinutes: 9,
-    ratio: 0.3,
-    overdue: false,
-    isNext: false,
-  },
-  {
-    id: "p-110",
-    name: "Tara Singh",
-    level: 4,
-    status: "waiting",
-    arrivedAt: minutesAgo(12),
-    waitMinutes: 12,
-    ratio: 0.2,
-    overdue: false,
-    isNext: false,
-  },
-];
+type QueueResponse = {
+  patients: QueuePatient[];
+  nextPatientId: string | null;
+  nextReason: string | null;
+};
 
 export default function QueuePage() {
-  const [patients, setPatients] = useState<QueuePatient[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [data, setData] = useState<QueueResponse | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    // When using mock data, skip network polling and load the fake queue immediately.
-    if (USE_MOCK) {
-      setPatients(MOCK_PATIENTS);
+  const loadQueue = useCallback(async () => {
+    try {
+      const res = await fetch('/api/queue', { cache: 'no-store' });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Unable to load queue.');
+      setData(json);
       setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load queue.');
+    } finally {
       setLoading(false);
-      return;
     }
-
-    let isMounted = true;
-
-    async function fetchQueue() {
-      try {
-        const response = await fetch("/api/queue", { cache: "no-store" });
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        const data: QueuePatient[] = await response.json();
-
-        if (isMounted) {
-          setPatients(data);
-          setError(null);
-        }
-      } catch {
-        if (isMounted) {
-          setError("Could not load queue");
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    }
-
-    // Fetch once immediately on mount, then poll every 5 seconds.
-    fetchQueue();
-    const intervalId = setInterval(fetchQueue, POLL_INTERVAL_MS);
-
-    // Clear the interval and ignore in-flight updates when the component unmounts.
-    return () => {
-      isMounted = false;
-      clearInterval(intervalId);
-    };
   }, []);
 
+  useEffect(() => {
+    void loadQueue();
+    const timer = window.setInterval(() => void loadQueue(), 5000);
+    return () => window.clearInterval(timer);
+  }, [loadQueue]);
+
+  const patients = data?.patients ?? [];
+  const overdueCount = patients.filter((p) => p.overdue).length;
+
   return (
-    <main className="min-h-screen bg-gray-50 text-gray-900 px-4 py-6 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl">
-        {/* Small header with clinic queue title and waiting patient count */}
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-4">
+    <main className="min-h-[calc(100vh-120px)] bg-[var(--bg-canvas)] px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-5xl space-y-6">
+        <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-gray-900">
-              TriageQ — Waiting Queue
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+              Live waiting room
             </h1>
-            <p className="text-sm text-gray-600">
-              Live clinic priority queue (refreshes every 5s)
+            <p className="mt-1 text-sm text-slate-600">
+              Transparent queue order with live waiting times and overdue protection.
             </p>
           </div>
-          <div className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-800">
-            Waiting: <span className="font-semibold">{patients.length}</span>
+          <div className="flex items-center gap-2">
+            <Link href="/reception">
+              <Button variant="secondary">Check in patient</Button>
+            </Link>
+            <Link href="/doctor">
+              <Button>
+                Doctor station
+                <ArrowRightIcon className="h-4 w-4" />
+              </Button>
+            </Link>
           </div>
         </header>
 
-        {/* Loading state */}
-        {loading && (
-          <div className="rounded-md border border-gray-200 bg-white p-8 text-center text-sm text-gray-600">
-            Loading queue...
-          </div>
-        )}
-
-        {/* Error state */}
-        {!loading && error && (
+        {error && (
           <div
             role="alert"
-            className="rounded-md border border-red-300 bg-red-50 p-6 text-center text-sm font-medium text-red-700"
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
           >
-            Could not load queue
+            {error}{' '}
+            <Link href="/demo" className="font-semibold underline">
+              Try the offline Command Center instead
+            </Link>
+            .
           </div>
         )}
 
-        {/* Empty state */}
-        {!loading && !error && patients.length === 0 && (
-          <div className="rounded-md border border-gray-200 bg-white p-8 text-center text-sm text-gray-600">
-            No patients waiting
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl border border-[#DCE5E8] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <p className="text-xs font-medium text-slate-500">Patients waiting</p>
+            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900">
+              {loading ? '—' : patients.length}
+            </p>
           </div>
-        )}
+          <div className="rounded-2xl border border-[#DCE5E8] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <p className="text-xs font-medium text-slate-500">Overdue</p>
+            <p
+              className={`mt-1 flex items-center gap-1.5 font-mono text-2xl font-bold tabular-nums ${
+                overdueCount > 0 ? 'text-red-700' : 'text-slate-900'
+              }`}
+            >
+              {overdueCount > 0 && <AlertTriangleIcon className="h-5 w-5" />}
+              {loading ? '—' : overdueCount}
+            </p>
+          </div>
+          <div className="col-span-2 rounded-2xl border border-teal-200 bg-teal-50/70 p-4 sm:col-span-1">
+            <p className="text-xs font-semibold text-teal-900">Next decision</p>
+            <p className="mt-1 text-xs leading-5 text-teal-950">
+              {data?.nextReason ?? 'Waiting for patients to check in.'}
+            </p>
+          </div>
+        </div>
 
-        {/* Responsive grid: 1 column on phones, 2 on tablets, 3 on desktops */}
-        {!loading && !error && patients.length > 0 && (
-          <section className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {patients.map((patient) => {
-              const targetMinutes = LEVEL_TARGETS[patient.level as Level];
-              const levelLabel = LEVEL_LABELS[patient.level as Level];
+        <Card>
+          <div className="flex items-center justify-between border-b border-[#DCE5E8] pb-4">
+            <div className="flex items-center gap-2">
+              <ClockIcon className="h-4 w-4 text-teal-700" />
+              <h2 className="text-base font-bold text-slate-900">Queue order</h2>
+            </div>
+            <span className="text-xs text-slate-500">Auto-refreshes every 5s</span>
+          </div>
 
-              return (
-                <Card
-                  key={patient.id}
-                  className={
-                    patient.overdue
-                      ? "border-2! border-red-500!"
-                      : "border-gray-200"
-                  }
-                >
-                  {/* Top row: patient name + Next up / Overdue markers */}
-                  <div className="mb-3 flex items-start justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-semibold text-gray-900">
-                        {patient.name}
-                      </h2>
-                      <p className="text-xs text-gray-500">{levelLabel}</p>
+          {loading ? (
+            <div className="mt-6 space-y-3">
+              <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
+              <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
+            </div>
+          ) : patients.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-dashed border-[#C2D1D6] bg-[var(--bg-canvas)] p-8 text-center">
+              <p className="text-sm font-semibold text-slate-700">No patients waiting</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Check in a patient from Reception or test the full flow in the Command Center.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {patients.map((patient) => {
+                const isNext = patient.id === data?.nextPatientId;
+                const target = LEVEL_TARGETS[patient.level];
+                const pct =
+                  patient.level === 1
+                    ? 100
+                    : Math.min(100, Math.round(patient.ratio * 100));
+
+                return (
+                  <div
+                    key={patient.id}
+                    className={`rounded-xl border p-4 ${
+                      isNext
+                        ? 'border-teal-300 bg-teal-50/40'
+                        : 'border-[#DCE5E8] bg-white'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-bold text-slate-900">{patient.name}</p>
+                          {isNext && (
+                            <span className="rounded-md bg-teal-100 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
+                              Recommended next
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {patient.symptoms?.length
+                            ? patient.symptoms.join(', ')
+                            : 'General checkup'}
+                        </p>
+                      </div>
+                      <LevelBadge level={patient.level} />
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-1.5">
-                      {patient.isNext && (
-                        <span className="rounded bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">
-                          Next up
-                        </span>
-                      )}
-                      {patient.overdue && (
-                        <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">
-                          Overdue
-                        </span>
-                      )}
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <WaitTimer
+                        arrivedAt={String(patient.arrivedAt)}
+                        target={target}
+                      />
+                      <span className="font-mono text-xs font-semibold tabular-nums text-slate-600">
+                        {patient.level === 1
+                          ? 'Immediate'
+                          : `${patient.ratio.toFixed(2)}× of ${target}m target`}
+                      </span>
+                    </div>
+
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className={`h-full rounded-full ${
+                          patient.overdue || patient.level === 1
+                            ? 'bg-red-600'
+                            : 'bg-teal-600'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   </div>
-
-                  {/* Middle row: urgency LevelBadge + live WaitTimer */}
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <LevelBadge level={patient.level} />
-                    <WaitTimer
-                      arrivedAt={String(patient.arrivedAt)}
-                      target={targetMinutes}
-                    />
-                  </div>
-
-                  {/* Bottom row: wait ratio to 1 decimal place */}
-                  <div className="flex items-center justify-between border-t border-gray-100 pt-2 text-xs text-gray-600">
-                    <span>Wait ratio</span>
-                    <span
-                      className={`font-mono font-semibold ${
-                        patient.overdue ? "text-red-700" : "text-gray-800"
-                      }`}
-                    >
-                      {patient.ratio.toFixed(1)}
-                    </span>
-                  </div>
-                </Card>
-              );
-            })}
-          </section>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </Card>
       </div>
     </main>
   );
